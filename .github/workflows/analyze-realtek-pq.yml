@@ -1,0 +1,45 @@
+name: Analyze Realtek PQ libraries
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download and verify firmware libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          curl -fL --retry 3 'https://github.com/denarelys-lgtm/cleanyourtv-app/releases/download/New/librtk_hal_vpq.so' -o librtk_hal_vpq.so
+          curl -fL --retry 3 'https://github.com/denarelys-lgtm/cleanyourtv-app/releases/download/New/vendor.realtek.tv%401.0.so' -o vendor.realtek.tv.so
+          echo '=== SHA256 ===' | tee report/summary.txt
+          sha256sum librtk_hal_vpq.so vendor.realtek.tv.so | tee -a report/summary.txt
+          echo '=== ELF headers ===' | tee -a report/summary.txt
+          readelf -h librtk_hal_vpq.so | tee -a report/summary.txt
+          readelf -h vendor.realtek.tv.so | tee -a report/summary.txt
+          echo '=== PQ proxy public methods ===' | tee report/pq-methods.txt
+          readelf -Ws vendor.realtek.tv.so | c++filt | grep -E 'BpHwRtkPQ::(get|set|is|enable|reset|Read|System)' | sort -k8 >> report/pq-methods.txt || true
+          echo '=== TV service createPQ symbols ===' | tee report/createpq.txt
+          readelf -Ws vendor.realtek.tv.so | c++filt | grep -E 'createPQ|IRtkTvService|IRtkPQClient' | tee -a report/createpq.txt || true
+          echo '=== PQ strings / interface descriptors ===' | tee report/pq-strings.txt
+          strings -a vendor.realtek.tv.so | grep -iE 'IRtkPQ|createPQ|setBrightness|setContrast|setSaturation|setSharpness|getBrightness|getContrast|getSaturation|getSharpness|setBacklight|getBacklight|setPictureMode|getPictureMode' | sort -u | tee -a report/pq-strings.txt || true
+          echo '=== HAL exported PQ functions ===' | tee report/hal-exports.txt
+          readelf -Ws librtk_hal_vpq.so | c++filt | grep -iE 'VPQ.*(Brightness|Contrast|Saturation|Sharpness|PictureCtrl|Gamma|BackLight)|RHAL_VPQ' | tee -a report/hal-exports.txt || true
+          echo '=== Selected proxy disassembly (ARM) ===' | tee report/proxy-disassembly.txt
+          objdump -dC --disassemble='_ZN6vendor7realtek2tv4V1_09BpHwRtkPQ12setContrastEi' vendor.realtek.tv.so >> report/proxy-disassembly.txt 2>&1 || true
+          objdump -dC --disassemble='_ZN6vendor7realtek2tv4V1_09BpHwRtkPQ12setSharpnessEi' vendor.realtek.tv.so >> report/proxy-disassembly.txt 2>&1 || true
+          objdump -dC --disassemble='_ZN6vendor7realtek2tv4V1_09BpHwRtkPQ12setBrightnessEi' vendor.realtek.tv.so >> report/proxy-disassembly.txt 2>&1 || true
+          objdump -dC --disassemble='_ZN6vendor7realtek2tv4V1_09BpHwRtkPQ14setSaturationEi' vendor.realtek.tv.so >> report/proxy-disassembly.txt 2>&1 || true
+          echo 'Analysis is static only: no library is executed and no TV settings are changed.' | tee -a report/summary.txt
+      - name: Upload analysis report
+        uses: actions/upload-artifact@v4
+        with:
+          name: realtek-pq-static-analysis
+          path: report/
+          if-no-files-found: error
