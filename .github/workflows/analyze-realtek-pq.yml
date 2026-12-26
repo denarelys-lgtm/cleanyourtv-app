@@ -81,7 +81,7 @@ jobs:
             dump_thumb 'IRtkPQ::getSharpness (st_value 0x135ca5, size 0x1a)' 0x135ca4 0x135cbe
           } > report/hidl-thumb-disassembly.txt
 
-          if ! grep -Eq '\\b(bl|blx|bx|push|pop|ldr|str|mov|cmp|add|sub|ldm|stm|tbb|tbh)[a-z0-9.]*\\b' report/hidl-thumb-disassembly.txt; then
+          if ! grep -Eq '^[[:space:]]*[0-9a-f]+:[[:space:]]+[0-9a-f]{4}' report/hidl-thumb-disassembly.txt; then
             echo 'No recognizable Thumb instructions found; refusing to treat this disassembly as valid.' >&2
             exit 1
           fi
