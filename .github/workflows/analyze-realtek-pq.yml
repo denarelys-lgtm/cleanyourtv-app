@@ -96,6 +96,53 @@ jobs:
             echo '=== Interface descriptors and hash-related strings ==='
             strings -a vendor.realtek.tv.so | grep -E 'vendor\\.realtek\\.tv@|IRtkPQ|IRtkTvService' || true
           } > report/hidl-contract-clues.txt
+      - name: Decode HIDL dispatch helpers and server handlers
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          import re, subprocess
+          from pathlib import Path
+
+          so = "vendor.realtek.tv.so"
+          out = Path("report")
+          rows = subprocess.check_output(["readelf", "-Ws", so], text=True, errors="replace")
+          demangled = subprocess.run(["c++filt"], input=rows, text=True, capture_output=True, check=True).stdout
+          wanted = re.compile(r"(BpHwRtkPQ::_hidl_(get|set)(Brightness|Contrast|Saturation|Sharpness)|BnHwRtkPQ::_hidl_(get|set)(Brightness|Contrast|Saturation|Sharpness)|BpHwRtkTvService::_hidl_createPQ|BnHwRtkTvService::_hidl_createPQ|BnHwRtkPQ::.*onTransact|BnHwRtkTvService::.*onTransact)")
+          parsed = []
+          for line in demangled.splitlines():
+              m = re.match(r"\s*\d+:\s+([0-9a-fA-F]+)\s+(\d+)\s+\S+\s+\S+\s+\S+\s+\d+\s+(.*)", line)
+              if not m:
+                  continue
+              value, size, name = int(m.group(1), 16), int(m.group(2)), m.group(3)
+              if size and wanted.search(name):
+                  parsed.append((value & ~1, size, name, value))
+          parsed.sort(key=lambda x: (x[0], x[2]))
+          (out / "hidl-dispatch-symbols.txt").write_text(
+              "st_value (bit0 cleared) | size | demangled symbol\n" +
+              "".join(f"0x{v:08x} | 0x{sz:x} | {name} (st_value=0x{raw:x})\n" for v,sz,name,raw in parsed),
+              encoding="utf-8")
+          with (out / "hidl-dispatch-disassembly.txt").open("w", encoding="utf-8") as f:
+              f.write("Thumb-2 disassembly of generated HIDL proxy helpers and server handlers.\n")
+              f.write("These functions contain the Parcel/Binder transaction logic needed to identify transaction codes.\n")
+              for start, size, name, raw in parsed:
+                  stop = start + size
+                  f.write(f"\n===== {name} | st_value=0x{raw:x} | range=[0x{start:x},0x{stop:x}) =====\n")
+                  cmd = [
+                      "llvm-objdump", "--triple=thumbv7-none-linux-android", "--mattr=+thumb2",
+                      "--disassemble", "--demangle", f"--start-address=0x{start:x}",
+                      f"--stop-address=0x{stop:x}", so
+                  ]
+                  p = subprocess.run(cmd, text=True, capture_output=True)
+                  f.write(p.stdout)
+                  if p.stderr:
+                      f.write("\n[stderr] " + p.stderr)
+                  if p.returncode:
+                      f.write(f"\n[llvm-objdump exit={p.returncode}]\n")
+          print(f"Decoded {len(parsed)} HIDL helper/handler symbols.")
+          if not parsed:
+              raise SystemExit("No matching HIDL dispatch symbols were found; refusing an empty report.")
+          PY
       - name: Generate HTML report
         shell: bash
         run: |
