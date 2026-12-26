@@ -37,9 +37,77 @@ jobs:
           objdump -dC --disassemble='_ZN6vendor7realtek2tv4V1_09BpHwRtkPQ12setBrightnessEi' vendor.realtek.tv.so >> report/proxy-disassembly.txt 2>&1 || true
           objdump -dC --disassemble='_ZN6vendor7realtek2tv4V1_09BpHwRtkPQ14setSaturationEi' vendor.realtek.tv.so >> report/proxy-disassembly.txt 2>&1 || true
           echo 'Analysis is static only: no library is executed and no TV settings are changed.' | tee -a report/summary.txt
-      - name: Upload analysis report
+      - name: Generate HTML report
+        shell: bash
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+          from html import escape
+          from datetime import datetime, timezone
+
+          report = Path("report")
+          sections = [
+              ("summary.txt", "Resumen y verificación", "Verificación SHA-256 y encabezados ELF"),
+              ("pq-methods.txt", "Métodos de IRtkPQ", "Métodos proxy get/set detectados"),
+              ("createpq.txt", "createPQ e interfaces HIDL", "Símbolos del servicio TV y cliente PQ"),
+              ("pq-strings.txt", "Cadenas e identificadores PQ", "Descriptores y nombres localizados"),
+              ("hal-exports.txt", "Funciones nativas VPQ", "Exportaciones de la biblioteca HAL"),
+              ("proxy-disassembly.txt", "Desensamblado ARM", "Código máquina de los proxies seleccionados"),
+          ]
+
+          cards = []
+          for filename, title, description in sections:
+              path = report / filename
+              data = path.read_text(errors="replace") if path.exists() else "No se generó este archivo."
+              count = len(data.splitlines())
+              cards.append(f"""
+              <section class="card">
+                <div class="cardhead"><div><h2>{escape(title)}</h2><p>{escape(description)}</p></div>
+                <span class="count">{count} líneas</span></div>
+                <pre class="searchable">{escape(data)}</pre>
+              </section>""")
+
+          generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+          html = f"""<!doctype html>
+          <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>Informe Realtek PQ</title>
+          <style>
+          :root{{--bg:#0b1020;--panel:#141c30;--line:#27334d;--text:#e8eefc;--muted:#9aa9c4;--accent:#71a7ff}}
+          *{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,Segoe UI,Arial,sans-serif}}
+          main{{max-width:1100px;margin:auto;padding:28px 18px 60px}}header{{padding:28px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(135deg,#182746,#11182a)}}
+          h1{{margin:0 0 8px;font-size:clamp(26px,5vw,38px)}}header p,.cardhead p{{color:var(--muted);margin:4px 0}}
+          .meta{{color:var(--muted);font-size:13px;margin-top:14px}}.notice{{margin:18px 0;padding:14px 16px;border-left:3px solid var(--accent);background:#111b30;border-radius:8px}}
+          .toolbar{{position:sticky;top:0;padding:14px 0;background:#0b1020eF;backdrop-filter:blur(8px);z-index:2}}
+          input{{width:100%;padding:13px 15px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:inherit}}
+          .card{{margin:16px 0;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--panel);min-width:0}}
+          .cardhead{{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}}h2{{font-size:19px;margin:0}}.count{{white-space:nowrap;color:var(--muted);font-size:12px}}
+          pre{{white-space:pre-wrap;overflow-wrap:anywhere;max-height:520px;overflow:auto;background:#090e1a;border:1px solid #202b40;border-radius:9px;padding:14px;font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;color:#d5e2fa}}
+          footer{{color:var(--muted);font-size:12px;margin-top:26px}}.empty{{display:none;color:var(--muted)}}
+          </style></head><body><main>
+          <header><h1>Realtek PQ · Informe técnico</h1><p>Análisis estático de las bibliotecas del televisor CHiQ / Realtek.</p>
+          <div class="meta">Generado: {generated} · Arquitectura esperada: ARM32 · Plataforma: Android 11</div></header>
+          <div class="notice"><strong>Seguridad:</strong> este informe inspecciona archivos de forma estática. No ejecuta las bibliotecas ni modifica brillo, contraste, color, nitidez u otros ajustes del televisor. La presencia de un método no confirma por sí sola que pueda invocarse desde una app o desde shell.</div>
+          <div class="toolbar"><input id="filter" type="search" placeholder="Filtrar resultados dentro del informe…"></div>
+          {''.join(cards)}
+          <p id="empty" class="empty">No hay secciones que coincidan con la búsqueda.</p>
+          <footer>Informe generado automáticamente por GitHub Actions. Los archivos de texto originales se incluyen junto con este HTML.</footer>
+          </main><script>
+          const q=document.getElementById('filter');q.addEventListener('input',()=>{{const term=q.value.toLowerCase();let shown=0;document.querySelectorAll('.card').forEach(card=>{{const hit=card.innerText.toLowerCase().includes(term);card.style.display=hit?'':'none';if(hit)shown++}});document.getElementById('empty').style.display=shown?'none':'block'}});
+          </script></body></html>"""
+          (report / "index.html").write_text(html, encoding="utf-8")
+          print("HTML generado: report/index.html")
+          PY
+          {
+            echo "## Informe HTML Realtek PQ"
+            echo "Se generó `index.html` con resumen, métodos HIDL, funciones VPQ y desensamblado."
+            echo "Descarga el artefacto **realtek-pq-html-report** y abre `index.html` en el navegador."
+            echo ""
+            echo "> Análisis estático únicamente; no se modificó el televisor."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload HTML and raw analysis
         uses: actions/upload-artifact@v4
         with:
-          name: realtek-pq-static-analysis
+          name: realtek-pq-html-report
           path: report/
           if-no-files-found: error
+          retention-days: 30
