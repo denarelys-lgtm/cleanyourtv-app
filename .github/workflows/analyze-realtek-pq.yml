@@ -112,7 +112,10 @@ jobs:
               ("pq-strings.txt", "Cadenas e identificadores PQ", "Descriptores y nombres localizados"),
               ("hal-exports.txt", "Funciones nativas VPQ", "Exportaciones de la biblioteca HAL"),
               ("proxy-disassembly.txt", "Desensamblado ARM inicial", "Intento original con objdump del sistema"),
-              ("hidl-arm-disassembly.txt", "Transacciones HIDL ARM", "Desensamblado ARM real de createPQ y proxies PQ"),
+              ("hidl-thumb-disassembly.txt", "Transacciones HIDL Thumb-2", "Desensamblado Thumb-2 alineado de createPQ y proxies PQ"),
+              ("thumb-symbol-map.txt", "Mapa de símbolos Thumb", "Direcciones st_value, bit Thumb y tamaños ELF de cada función"),
+              ("llvm-version.txt", "Versión de LLVM", "Versión del desensamblador usada en el análisis"),
+              ("thumb-warning.txt", "Advertencias Thumb", "Avisos si LLVM detecta instrucciones no decodificadas"),
               ("hidl-contract-clues.txt", "Pistas del contrato HIDL", "Handlers del servidor y descriptores de interfaz"),
           ]
 
