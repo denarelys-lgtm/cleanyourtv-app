@@ -37,6 +37,30 @@ jobs:
           objdump -dC --disassemble='_ZN6vendor7realtek2tv4V1_09BpHwRtkPQ12setBrightnessEi' vendor.realtek.tv.so >> report/proxy-disassembly.txt 2>&1 || true
           objdump -dC --disassemble='_ZN6vendor7realtek2tv4V1_09BpHwRtkPQ14setSaturationEi' vendor.realtek.tv.so >> report/proxy-disassembly.txt 2>&1 || true
           echo 'Analysis is static only: no library is executed and no TV settings are changed.' | tee -a report/summary.txt
+      - name: Decode ARM HIDL proxy transactions
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y llvm
+          {
+            echo '=== IRtkTvService createPQ proxy (ARM) ==='
+            llvm-objdump --triple=armv7a-linux-androideabi --disassemble --demangle --start-address=0x225f95 --stop-address=0x226015 vendor.realtek.tv.so
+            echo '=== IRtkTvService createPQ server handler (ARM) ==='
+            llvm-objdump --triple=armv7a-linux-androideabi --disassemble --demangle --start-address=0x2278c9 --stop-address=0x227a59 vendor.realtek.tv.so
+            echo '=== IRtkPQ read/write proxy methods (ARM) ==='
+            for spec in '0x135c35 0x135c4f getContrast' '0x135c17 0x135c35 setContrast' '0x135bfd 0x135c17 getBrightness' '0x135bdf 0x135bfd setBrightness' '0x135c6d 0x135c87 getSaturation' '0x135c4f 0x135c6d setSaturation' '0x135ca5 0x135cbf getSharpness' '0x135c87 0x135ca5 setSharpness'; do
+              set -- $spec
+              echo "--- $3 ---"
+              llvm-objdump --triple=armv7a-linux-androideabi --disassemble --demangle --start-address=$1 --stop-address=$2 vendor.realtek.tv.so
+            done
+          } > report/hidl-arm-disassembly.txt
+          {
+            echo '=== IRtkPQ BnHw handler symbols ==='
+            readelf -Ws vendor.realtek.tv.so | c++filt | grep -E 'BnHwRtkPQ::_hidl_(get|set)(Brightness|Contrast|Saturation|Sharpness)'
+            echo '=== Interface descriptors and hash-related strings ==='
+            strings -a vendor.realtek.tv.so | grep -E 'vendor\\.realtek\\.tv@|IRtkPQ|IRtkTvService'
+          } > report/hidl-contract-clues.txt || true
       - name: Generate HTML report
         shell: bash
         run: |
@@ -52,7 +76,9 @@ jobs:
               ("createpq.txt", "createPQ e interfaces HIDL", "Símbolos del servicio TV y cliente PQ"),
               ("pq-strings.txt", "Cadenas e identificadores PQ", "Descriptores y nombres localizados"),
               ("hal-exports.txt", "Funciones nativas VPQ", "Exportaciones de la biblioteca HAL"),
-              ("proxy-disassembly.txt", "Desensamblado ARM", "Código máquina de los proxies seleccionados"),
+              ("proxy-disassembly.txt", "Desensamblado ARM inicial", "Intento original con objdump del sistema"),
+              ("hidl-arm-disassembly.txt", "Transacciones HIDL ARM", "Desensamblado ARM real de createPQ y proxies PQ"),
+              ("hidl-contract-clues.txt", "Pistas del contrato HIDL", "Handlers del servidor y descriptores de interfaz"),
           ]
 
           cards = []
